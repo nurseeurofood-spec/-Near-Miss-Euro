@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>Near Miss Report System - Cloud System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600&display=swap');
+        body { font-family: 'Sarabun', sans-serif; background-color: #f1f5f9; display: flex; margin: 0; }
+        
+        /* Sidebar */
+        .sidebar { width: 260px; height: 100vh; background: #1e293b; color: white; position: fixed; left: 0; top: 0; overflow-y: auto; z-index: 100; padding: 15px; }
+        .main-content { margin-left: 260px; flex-grow: 1; padding: 20px; min-width: 310mm; }
+        
+        @media print {
+            .sidebar, .no-print, .btn-delete-page { display: none !important; }
+            .main-content { margin-left: 0; padding: 0; }
+            @page { size: A4 landscape; margin: 0; }
+            body { background: white; }
+            .page { margin: 0 !important; box-shadow: none !important; border: none !important; width: 297mm; height: 210mm; padding: 8mm !important; page-break-after: always; overflow: hidden; }
+        }
+
+        .page { background: white; width: 297mm; height: 210mm; padding: 10mm; margin: 0 auto 20px auto; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: flex; flex-direction: column; position: relative; }
+        .image-box { height: 85px; background-color: #f8fafc; border: 1px dashed #cbd5e1; display: flex; align-items: center; justify-content: center; background-size: cover; background-position: center; cursor: pointer; position: relative; }
+        .input-line { border-bottom: 1px dotted #94a3b8; width: 100%; outline: none; background: transparent; font-size: 10px; padding: 1px 0; }
+        .label-text { font-size: 10px; font-weight: 600; color: #475569; white-space: nowrap; }
+        
+        .item-no { position: absolute; top: -1px; left: -1px; background: #1e293b; color: white; font-size: 10px; font-weight: bold; width: 25px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 4px 0 4px 0; z-index: 5; }
+
+        .check-container { display: flex; flex-direction: column; gap: 2px; border-left: 1px solid #e2e8f0; padding-left: 6px; margin-left: 4px; min-width: 55px; }
+        .check-item { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+        .check-item input { width: 10px; height: 10px; cursor: pointer; accent-color: #4f46e5; }
+        .check-label { font-size: 9px; font-weight: 600; color: #64748b; }
+
+        .btn-delete-page { position: absolute; right: -10px; top: -10px; background: #ef4444; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; cursor: pointer; border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: 0.2s; }
+
+        .dept-btn { width: 100%; text-align: left; padding: 10px 12px; border-radius: 6px; margin-bottom: 4px; font-size: 13px; transition: 0.2s; border: 1px solid transparent; color: #cbd5e1; }
+        .dept-btn:hover { background: #334155; color: white; }
+        .tab-active { background: #4f46e5 !important; border-color: #818cf8; color: white !important; font-weight: 600; }
+        
+        .delete-btn { position: absolute; top: -5px; right: -5px; background: #ef4444; color: white; border-radius: 50%; width: 18px; height: 18px; font-size: 12px; display: none; align-items: center; justify-content: center; z-index: 10; }
+        .has-image .delete-btn { display: flex; }
+		/* สไตล์สำหรับ Image Modal (ป๊อปอัปรูปขยาย) */
+        #image-modal {
+            display: none; /* เริ่มต้นซ่อนไว้ */
+            position: fixed;
+            z-index: 1000; /* ให้อยู่เหนือทุกอย่าง */
+            padding-top: 50px;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.9); /* พื้นหลังสีดำโปร่งแสง */
+        }
+        #modal-content {
+            margin: auto;
+            display: block;
+            max-width: 90%;
+            max-height: 85vh;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(255,255,255,0.1);
+        }
+        #modal-caption {
+            margin: auto;
+            display: block;
+            width: 80%;
+            max-width: 700px;
+            text-align: center;
+            color: #ccc;
+            padding: 10px 0;
+            height: 50px;
+            font-size: 14px;
+        }
+        #modal-close {
+            position: absolute;
+            top: 15px;
+            right: 35px;
+            color: #f1f1f1;
+            font-size: 40px;
+            font-weight: bold;
+            transition: 0.3s;
+            cursor: pointer;
+        }
+        #modal-close:hover {
+            color: #bbb;
+        }
+        /* เพิ่ม animation ตอนแสดงผล */
+        #modal-content, #modal-caption {
+            -webkit-animation-name: zoom;
+            -webkit-animation-duration: 0.6s;
+            animation-name: zoom;
+            animation-duration: 0.6s;
+        }
+        @-webkit-keyframes zoom {
+            from {-webkit-transform:scale(0)} 
+            to {-webkit-transform:scale(1)}
+        }
+        @keyframes zoom {
+            from {transform:scale(0)} 
+            to {transform:scale(1)}
+        }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar no-print">
+        <h2 class="text-xl font-bold mb-6 flex items-center gap-2 px-2">
+            <span class="text-2xl">🛡️</span> <span>Near Miss Cloud</span>
+        </h2>
+        <div class="space-y-1" id="dept-tabs"></div>
+    </div>
+
+    <div class="main-content">
+        <div id="report-view">
+            <div class="max-w-[297mm] mx-auto">
+                <div class="flex justify-between items-center mb-6 no-print bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <div>
+                        <span class="text-slate-500 text-xs block uppercase font-bold tracking-wider">กำลังดำเนินการ:</span>
+                        <h1 id="current-dept-label" class="text-2xl font-bold text-indigo-700">กำลังโหลด...</h1>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="saveData()" class="bg-emerald-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-emerald-700 shadow-md transition flex items-center gap-2">
+                            <span>💾</span> บันทึกข้อมูล
+                        </button>
+                        <button onclick="exportToCSV()" class="bg-indigo-50 border border-indigo-200 text-indigo-700 px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-indigo-100 transition flex items-center gap-2">
+                            <span>📥</span> Export CSV
+                        </button>
+                        <button onclick="window.print()" class="bg-slate-800 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-black shadow-md transition">🖨️ พิมพ์ PDF</button>
+                        <button onclick="addNewPage()" class="bg-white border border-slate-300 px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-slate-50 shadow-sm transition">+ เพิ่มหน้า</button>
+                    </div>
+                </div>
+                <div id="report-container"></div>
+            </div>
+        </div>
+    </div>
+<div id="image-modal" class="no-print">
+        <span id="modal-close">&times;</span>
+        <img id="modal-content">
+        <div id="modal-caption"></div>
+    </div>
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAKALiNtQshz7os50-rpPEfbimZlhZ-hdQ",
+            authDomain: "near-miss-f531b.firebaseapp.com",
+            databaseURL: "https://near-miss-f531b-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "near-miss-f531b",
+            storageBucket: "near-miss-f531b.firebasestorage.app",
+            messagingSenderId: "670742919320",
+            appId: "1:670742919320:web:59132ca64f6a5ecb4df8ed",
+            measurementId: "G-3NDQNZV3LG"
+        };
+
+        try { firebase.initializeApp(firebaseConfig); } catch (e) { console.error(e); }
+        const db = firebase.database();
+        let currentDept = 'เตรียมผลิต';
+
+        const depts = [
+            'เตรียมผลิต', 'เยลลี่', 'แคนดี้', 'กัมมี่', 'มาร์ชเมลโล่', 
+            'เวเฟอร์', 'หมากฝรั่ง', 'เบเกอรี่ B', 'เบเกอรี่ E', 'เบเกอรี่ D', 
+            'เบเกอรี่ F', 'เครื่องดื่ม E', 'คลังสินค้า วัตถุดิบ บรรจุภัณฑ์และสำเร็จรูป', 
+            'สำนักงาน', 'วิศวกรรม อาคาร A', 'วิศวกรรม อาคาร B+D+E+F+H', 
+            'วิศวกรรม Utility และสิ่งแวดล้อม', 'QA/RD/SC', 'ไลน์ เยลลี่ B'
+        ];
+
+        function renderSidebar() {
+            const tabsContainer = document.getElementById('dept-tabs');
+            tabsContainer.innerHTML = '';
+            
+            // --- เพิ่มส่วนปุ่มแดชบอร์ด ---
+            const dashboardBtn = document.createElement('a');
+            dashboardBtn.href = 'https://script.google.com/macros/s/AKfycbypHySD1ha-kKpAy5hHyMdyXzBhYbsnUA_iV-9lm_7_40kcM6SUoNhGqWzutJi8-JV2/exec';
+            dashboardBtn.target = '_blank'; // เปิดในแท็บใหม่
+            dashboardBtn.className = 'dept-btn mb-6 flex items-center gap-2 border-indigo-500/30 bg-indigo-900/40 hover:bg-indigo-600 text-white font-bold border-l-4';
+            dashboardBtn.innerHTML = '<span>📊</span> แดชบอร์ดภาพรวม';
+            tabsContainer.appendChild(dashboardBtn);
+
+            // ส่วนคั่น (Optional)
+            const divider = document.createElement('div');
+            divider.className = 'text-[10px] text-slate-500 font-bold uppercase tracking-widest px-3 mb-2';
+            divider.innerText = 'รายชื่อแผนก';
+            tabsContainer.appendChild(divider);
+            // -------------------------
+
+            depts.forEach(name => {
+                const btn = document.createElement('button');
+                btn.className = 'dept-btn';
+                btn.innerText = name;
+                btn.setAttribute('data-dept', name);
+                btn.onclick = () => switchDept(name);
+                tabsContainer.appendChild(btn);
+            });
+        }
+
+        async function switchDept(name) {
+            currentDept = name;
+            document.querySelectorAll('.dept-btn').forEach(b => b.classList.remove('tab-active'));
+            const activeBtn = document.querySelector(`[data-dept="${name}"]`);
+            if(activeBtn) activeBtn.classList.add('tab-active');
+            
+            document.getElementById('current-dept-label').innerText = name;
+            document.getElementById('report-container').innerHTML = '';
+
+            db.ref('departments/' + name).once('value', (snapshot) => {
+                const data = snapshot.val();
+                if (!data || data.length === 0) {
+                    addNewPage();
+                } else {
+                    const totalPages = Math.ceil(data.length / 9) || 1;
+                    for (let i = 0; i < totalPages; i++) addNewPage();
+                    const rows = document.querySelectorAll('.item-row');
+                    data.forEach((item, i) => {
+                        if (!rows[i]) return;
+                        if (item.before) setImg(rows[i].querySelector('.before-target'), item.before);
+                        if (item.after) setImg(rows[i].querySelector('.after-target'), item.after);
+                        rows[i].querySelector('.area-input').value = item.area || '';
+                        rows[i].querySelector('.staff-input').value = item.staff || '';
+                        rows[i].querySelector('.issue-input').value = item.issue || '';
+                        rows[i].querySelector('.fix-input').value = item.fix || '';
+                        rows[i].querySelector('.detect-input').value = item.detect || '';
+                        rows[i].querySelector('.date-input').value = item.date || '';
+                        rows[i].querySelector('.check-jorpor').checked = item.checkJorpor || false;
+                        rows[i].querySelector('.check-patrol').checked = item.checkPatrol || false;
+                        rows[i].querySelector('.check-dept').checked = item.checkDept || false;
+                        rows[i].closest('.page').querySelector('.page-title').value = item.title || `รายงานปรับปรุง Near Miss: ${currentDept}`;
+                    });
+                }
+            });
+        }
+
+        async function saveData() {
+            const items = [];
+            document.querySelectorAll('.item-row').forEach(row => {
+                items.push({
+                    before: row.querySelector('.before-target').style.backgroundImage || "",
+                    after: row.querySelector('.after-target').style.backgroundImage || "",
+                    area: row.querySelector('.area-input').value,
+                    staff: row.querySelector('.staff-input').value,
+                    issue: row.querySelector('.issue-input').value,
+                    fix: row.querySelector('.fix-input').value,
+                    detect: row.querySelector('.detect-input').value,
+                    date: row.querySelector('.date-input').value,
+                    checkJorpor: row.querySelector('.check-jorpor').checked,
+                    checkPatrol: row.querySelector('.check-patrol').checked,
+                    checkDept: row.querySelector('.check-dept').checked,
+                    title: row.closest('.page').querySelector('.page-title').value
+                });
+            });
+            await db.ref('departments/' + currentDept).set(items);
+            alert(`✅ บันทึกข้อมูลแผนก ${currentDept} ลง Cloud เรียบร้อย!`);
+        }
+
+        async function exportToCSV() {
+            const snapshot = await db.ref('departments/' + currentDept).once('value');
+            const data = snapshot.val();
+            if (!data) return alert("ไม่มีข้อมูลสำหรับการ Export");
+
+            let csv = "\uFEFFNo,บริเวณ,ผู้รับผิดชอบ,จุดที่ปรับปรุง,การแก้ไข,ผู้ตรวจพบ,กำหนดเสร็จ,สถานะ\n";
+            data.forEach((item, index) => {
+                let status = item.checkDept ? "แก้ไขแล้ว" : "รอดำเนินการ";
+                csv += `${index + 1},"${item.area || ''}","${item.staff || ''}","${item.issue || ''}","${item.fix || ''}","${item.detect || ''}","${item.date || ''}","${status}"\n`;
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `NearMiss_${currentDept}.csv`;
+            link.click();
+        }
+
+        function addNewPage() {
+            const container = document.getElementById('report-container');
+            const pageNum = container.children.length + 1;
+            const div = document.createElement('div');
+            div.className = 'page shadow-lg';
+            
+            let gridHtml = '';
+            for (let r = 0; r < 3; r++) {
+                gridHtml += `<div class="grid grid-cols-3 gap-3 mb-2">`;
+                for (let c = 0; c < 3; c++) {
+                    gridHtml += `
+                    <div class="flex flex-col border border-slate-200 p-2 rounded bg-white item-row relative">
+                        <div class="item-no">No.</div>
+                        <div class="grid grid-cols-2 gap-1 mb-2">
+                            <div class="image-box before-target" onclick="triggerFile(this)">
+                                <span class="text-[8px] font-bold text-slate-300 uppercase">Before</span>
+                                <input type="file" class="hidden" accept="image/*" onchange="previewFile(this)">
+                                <button class="delete-btn" onclick="removeImg(event, this)">×</button>
+                            </div>
+                            <div class="image-box after-target" onclick="triggerFile(this)">
+                                <span class="text-[8px] font-bold text-slate-300 uppercase">After</span>
+                                <input type="file" class="hidden" accept="image/*" onchange="previewFile(this)">
+                                <button class="delete-btn" onclick="removeImg(event, this)">×</button>
+                            </div>
+                        </div>
+                        <div class="flex">
+                            <div class="flex-grow space-y-0.5">
+                                <div class="flex items-end"><span class="label-text">บริเวณ :</span><input type="text" class="input-line ml-1 area-input"></div>
+                                <div class="flex items-end"><span class="label-text">ผู้รับผิดชอบ :</span><input type="text" class="input-line ml-1 staff-input"></div>
+                                <div class="flex items-end"><span class="label-text">จุดที่ปรับปรุง :</span><input type="text" class="input-line ml-1 issue-input"></div>
+                                <div class="flex items-end"><span class="label-text">การแก้ไข :</span><input type="text" class="input-line ml-1 fix-input"></div>
+                                <div class="flex items-end"><span class="label-text">ตรวจพบ :</span><input type="text" class="input-line ml-1 detect-input"></div>
+                                <div class="flex items-end"><span class="label-text">กำหนดเสร็จ :</span><input type="text" class="input-line ml-1 date-input"></div>
+                            </div>
+                            <div class="check-container no-print-flex">
+                                <label class="check-item"><input type="checkbox" class="check-jorpor"><span class="check-label">จป.</span></label>
+                                <label class="check-item"><input type="checkbox" class="check-patrol"><span class="check-label">Patrol</span></label>
+                                <label class="check-item"><input type="checkbox" class="check-dept"><span class="check-label">แผนก</span></label>
+                            </div>
+                        </div>
+                    </div>`;
+                }
+                gridHtml += `</div>`;
+            }
+            
+            div.innerHTML = `
+                <button class="btn-delete-page no-print" onclick="removePage(this)" title="ลบหน้านี้">×</button>
+                <div class="flex justify-between items-center mb-4 border-b-2 border-slate-800 pb-1">
+                    <input type="text" class="text-base font-bold w-full bg-transparent outline-none page-title" value="รายงานปรับปรุง Near Miss: ${currentDept} - หน้า ${pageNum}">
+                    <span class="text-[9px] font-bold text-slate-400 uppercase">A4 Landscape</span>
+                </div>
+                <div class="flex-grow">${gridHtml}</div>`;
+            
+            container.appendChild(div);
+            updateAllItemNumbers();
+        }
+
+        function updateAllItemNumbers() {
+            const pages = document.querySelectorAll('.page');
+            pages.forEach((page, pIdx) => {
+                const rows = page.querySelectorAll('.item-row');
+                rows.forEach((row, rIdx) => {
+                    const noLabel = row.querySelector('.item-no');
+                    noLabel.innerText = `No.${(pIdx * 9) + (rIdx + 1)}`;
+                });
+            });
+        }
+
+// แก้ไขฟังก์ชัน triggerFile เพื่อให้รองรับทั้งการอัปโหลดและเปิดดูรูป
+        function triggerFile(box) {
+            // หากมีรูปภาพอยู่แล้ว ให้เปิดดูรูปขยาย
+            if (box.classList.contains('has-image')) {
+                openImageModal(box);
+            } else {
+                // หากไม่มีรูป ให้เปิด File Input เพื่ออัปโหลด
+                box.querySelector('input').click();
+            }
+        }
+
+        // --- เพิ่มฟังก์ชันสำหรับ Image Modal ---
+        function openImageModal(box) {
+            const modal = document.getElementById('image-modal');
+            const modalImg = document.getElementById('modal-content');
+            const captionText = document.getElementById('modal-caption');
+            const closeBtn = document.getElementById('modal-close');
+
+            // ดึง URL รูปภาพจาก background-image
+            let bgUrl = box.style.backgroundImage;
+            bgUrl = bgUrl.replace(/^url\(['"](.+)['"]\)$/, '$1'); // ลบ url("") ออก
+
+            // ดึงข้อมูลเพิ่มเติมเพื่อทำ Caption
+            const itemRow = box.closest('.item-row');
+            const itemNo = itemRow.querySelector('.item-no').innerText;
+            const label = box.querySelector('span').innerText; // Before หรือ After
+
+            modal.style.display = 'block';
+            modalImg.src = bgUrl;
+            captionText.innerText = `${itemNo} - ${label}`;
+
+            // เพิ่ม event listener สำหรับปุ่มปิด
+            closeBtn.onclick = closeModal;
+            modal.onclick = (e) => { // คลิกพื้นหลังดำเพื่อปิด
+                if (e.target === modal) closeModal();
+            };
+            // ปิดเมื่อกด Esc
+            document.onkeydown = (e) => {
+                if (e.key === "Escape") closeModal();
+            };
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('image-modal');
+            modal.style.display = 'none';
+            // เคลียร์ event listeners
+            document.onkeydown = null;
+        }
+        function setImg(box, url) {
+            box.style.backgroundImage = url;
+            box.querySelector('span').style.display = 'none';
+            box.classList.add('has-image');
+        }
+        function removeImg(e, btn) {
+            e.stopPropagation();
+            const box = btn.parentElement;
+            box.style.backgroundImage = '';
+            box.querySelector('span').style.display = 'block';
+            box.classList.remove('has-image');
+            box.querySelector('input').value = '';
+        }
+        function removePage(btn) { if(confirm('ลบหน้านี้?')) { btn.parentElement.remove(); updateAllItemNumbers(); } }
+
+        window.onload = () => { renderSidebar(); switchDept(currentDept); };
+    </script>
+</body>
+</html>
